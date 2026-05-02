@@ -13,7 +13,7 @@ from typing import Optional, List, Dict
 import psutil
 from textual.app import App, ComposeResult
 from textual.widgets import (
-    Header, Footer, Static, Label, DataTable, Input, TextLog
+    Header, Footer, Static, Label, DataTable, Input, RichLog
 )
 from textual.containers import Horizontal, Vertical
 from textual import work
@@ -380,7 +380,7 @@ class MonitorApp(App):
                 Static(id="network-metric", classes="metric-container"),
             ),
             DataTable(id="processes"),
-            TextLog(id="alerts-log", highlight=True, markup=True),
+            RichLog(id="alerts-log", highlight=True, markup=True),
             Input(id="command-input", placeholder="Enter command: alert add --cpu-above 80 | k <PID> | help"),
         )
         yield Footer()
@@ -497,7 +497,7 @@ class MonitorApp(App):
             )
 
     def log_alert(self, message: str):
-        log_widget = self.query_one("#alerts-log", TextLog)
+        log_widget = self.query_one("#alerts-log", RichLog)
         log_widget.write(f"[bold red]{message}[/bold red]")
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
@@ -508,7 +508,7 @@ class MonitorApp(App):
         if not command:
             return
         
-        log_widget = self.query_one("#alerts-log", TextLog)
+        log_widget = self.query_one("#alerts-log", RichLog)
         
         if command.startswith("alert add"):
             self.handle_alert_add(command, log_widget)
@@ -521,7 +521,7 @@ class MonitorApp(App):
         else:
             log_widget.write(f"[yellow]Unknown command: {command}. Type 'help' for available commands.[/yellow]")
 
-    def handle_alert_add(self, command: str, log_widget: TextLog):
+    def handle_alert_add(self, command: str, log_widget: RichLog):
         pattern = r'alert add --(cpu|memory|disk)-(above|below) (\d+(\.\d+)?)'
         match = re.match(pattern, command)
         
@@ -541,7 +541,7 @@ class MonitorApp(App):
         else:
             log_widget.write(f"[yellow]Invalid alert command. Usage: alert add --cpu-above 80, alert add --memory-below 20[/yellow]")
 
-    def handle_kill(self, command: str, log_widget: TextLog):
+    def handle_kill(self, command: str, log_widget: RichLog):
         parts = command.split()
         if len(parts) >= 2:
             try:
@@ -556,7 +556,7 @@ class MonitorApp(App):
         else:
             log_widget.write(f"[yellow]Usage: k <PID> or kill <PID>[/yellow]")
 
-    def handle_report(self, command: str, log_widget: TextLog):
+    def handle_report(self, command: str, log_widget: RichLog):
         pattern = r'report --start ["\']?([^"\']+)["\']?(?: --end ["\']?([^"\']+)["\']?)?'
         match = re.match(pattern, command)
         
@@ -586,7 +586,7 @@ class MonitorApp(App):
         else:
             log_widget.write(f"[yellow]Invalid report command. Usage: report --start '2025-05-01' [--end '2025-05-02'][/yellow]")
 
-    def show_help(self, log_widget: TextLog):
+    def show_help(self, log_widget: RichLog):
         help_text = """
 [bold]Available Commands:[/bold]
 
@@ -610,7 +610,7 @@ class MonitorApp(App):
         log_widget.write(help_text)
 
     def action_clear_alerts(self):
-        log_widget = self.query_one("#alerts-log", TextLog)
+        log_widget = self.query_one("#alerts-log", RichLog)
         log_widget.clear()
         log_widget.write("[green]Alerts log cleared[/green]")
 
