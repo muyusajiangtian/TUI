@@ -180,6 +180,7 @@ class AlertManager:
 class DataCollector:
     def __init__(self, history_points: int = HISTORY_POINTS):
         self.history_points = history_points
+        self.cpu_count = psutil.cpu_count() or 1
         self.cpu_history = deque(maxlen=history_points)
         self.memory_history = deque(maxlen=history_points)
         self.disk_history = deque(maxlen=history_points)
@@ -229,10 +230,12 @@ class DataCollector:
             try:
                 info = proc.info
                 if info['cpu_percent'] is not None and info['memory_percent'] is not None:
+                    normalized_cpu = info['cpu_percent'] / self.cpu_count
+                    normalized_cpu = max(0.0, min(100.0, normalized_cpu))
                     processes.append(ProcessInfo(
                         pid=info['pid'],
                         name=info['name'],
-                        cpu_percent=info['cpu_percent'],
+                        cpu_percent=normalized_cpu,
                         memory_percent=info['memory_percent']
                     ))
             except (psutil.NoSuchProcess, psutil.AccessDenied):
@@ -253,19 +256,25 @@ class DataCollector:
 
 class ASCIIChart:
     @staticmethod
-    def generate(data: deque, height: int = 6, width: int = 40) -> str:
+    def _generate_simple_chart(data: deque, height: int = 3, width: int = 25, label: str = "") -> str:
         if not data:
             return " " * width
         
-        max_val = max(data) if data else 1
-        min_val = min(data) if data else 0
-        range_val = max_val - min_val if max_val != min_val else 1
+        data_list = list(data)
+        if len(data_list) > width:
+            data_list = data_list[-width:]
+        
+        max_val = max(data_list) if data_list else 1
+        min_val = min(data_list) if data_list else 0
+        
+        if max_val == min_val:
+            max_val = min_val + 1
         
         lines = []
         for row in range(height):
             line = ""
-            threshold = max_val - (row / (height - 1)) * range_val if height > 1 else max_val
-            for i, val in enumerate(data):
+            threshold = max_val - (row / (height - 1)) * (max_val - min_val) if height > 1 else max_val
+            for i, val in enumerate(data_list):
                 if i >= width:
                     break
                 if val >= threshold:
@@ -273,6 +282,67 @@ class ASCIIChart:
                 else:
                     line += " "
             lines.append(line)
+        
+        return "\n".join(lines)
+
+    @staticmethod
+    def generate(data: deque, height: int = 5, width: int = 25, is_percentage: bool = True) -> str:
+        if not data:
+            return " " * (width + 8)
+        
+        data_list = list(data)
+        if len(data_list) > width:
+            data_list = data_list[-width:]
+        
+        max_val = max(data_list) if data_list else 1
+        min_val = min(data_list) if data_list else 0
+        
+        if max_val == min_val:
+            max_val = min_val + 1
+        
+        y_label_width = 7
+        total_width = width + y_label_width
+        
+        grid = [[' ' for _ in range(total_width)] for _ in range(height + 1)]
+        
+        for row in range(height):
+            grid[row][y_label_width - 1] = '│'
+        
+        for col in range(y_label_width, total_width):
+            grid[height][col] = '─'
+        
+        if height >= 0 and y_label_width - 1 >= 0:
+            grid[height][y_label_width - 1] = '└'
+        
+        y_step = (max_val - min_val) / (height - 1) if height > 1 else 0
+        for row in range(height):
+            value = max_val - row * y_step
+            if is_percentage:
+                label = f"{value:5.1f}%"
+            else:
+                label = f"{value:5.0f}"
+            label = label[:y_label_width - 1]
+            start_col = y_label_width - 1 - len(label)
+            for i, char in enumerate(label):
+                if start_col + i >= 0 and row < height:
+                    grid[row][start_col + i] = char
+        
+        for i, val in enumerate(data_list):
+            if max_val == min_val:
+                normalized = 0.5
+            else:
+                normalized = (val - min_val) / (max_val - min_val)
+            y_row = height - 1 - int(round(normalized * (height - 1)))
+            
+            x_col = y_label_width + i
+            
+            for row in range(y_row, height):
+                if row < height and x_col < total_width:
+                    grid[row][x_col] = '█'
+        
+        lines = []
+        for row in range(height + 1):
+            lines.append(''.join(grid[row]))
         
         return "\n".join(lines)
 
@@ -445,8 +515,12 @@ class MonitorApp(App):
         network_widget = self.query_one("#network-metric", Static)
         network_widget.remove_class("alert")
         
-        network_chart_sent = ASCIIChart.generate(self.collector.network_sent_history, height=4)
-        network_chart_recv = ASCIIChart.generate(self.collector.network_recv_history, height=4)
+        network_chart_sent = ASCIIChart._generate_simple_chart(
+            self.collector.network_sent_history, height=3, width=30, label="Sent"
+        )
+        network_chart_recv = ASCIIChart._generate_simple_chart(
+            self.collector.network_recv_history, height=3, width=30, label="Recv"
+        )
         
         network_widget.update(
             f"[metric-title]Network[/metric-title]\n"
@@ -475,7 +549,7 @@ class MonitorApp(App):
         else:
             widget.remove_class("alert")
         
-        chart = ASCIIChart.generate(history)
+        chart = ASCIIChart.generate(history, height=5, width=25)
         widget.update(
             f"[metric-title]{title}[/metric-title]\n"
             f"  Current: [metric-value]{value:.2f}%[/metric-value]\n"
